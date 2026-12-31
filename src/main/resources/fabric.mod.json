@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "worldreset",
+  "version": "${version}",
+  "name": "Timed World Reset",
+  "description": "Resets the world (same seed, fresh terrain across all dimensions) every X minutes while keeping player inventory, ender chest, XP, health, hunger, advancements, and recipes.",
+  "authors": [
+    "Peter"
+  ],
+  "contact": {},
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.worldreset.WorldResetMod"
+    ],
+    "client": [
+      "com.worldreset.WorldResetClient"
+    ]
+  },
+  "mixins": [
+    "worldreset.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "minecraft": "1.16.1"
+  }
+}
