@@ -41,47 +41,10 @@ public class WorldResetFiles {
      * Deletes generated terrain/entity/POI/raid/map files across Overworld, Nether, and End,
      * while preserving level.dat (same seed & rules), playerdata/, advancements/, stats/, and datapacks/.
      *
-     * Reads and validates level.dat BEFORE deleting any dimension folders so a read error
-     * can never leave the world half-wiped.
+     * Patching level.dat and playerdata/*.dat on disk is best-effort because time, weather,
+     * player dimension, spawn, bed spawn, and riding state are already reset in memory before disconnect.
      */
     public static void wipeWorldDimensions(Path worldDir, WorldResetConfig config) throws IOException {
-        Path levelDat = worldDir.resolve("level.dat");
-        CompoundTag levelRoot = null;
-        int spawnX = 0;
-        int spawnY = 80;
-        int spawnZ = 0;
-
-        if (Files.exists(levelDat) || Files.exists(worldDir.resolve("level.dat_old"))) {
-            levelRoot = readLevelDatWithFallback(worldDir);
-            if (levelRoot != null && levelRoot.contains("Data", 10)) {
-                CompoundTag data = levelRoot.getCompound("Data");
-
-                if (config.resetWorldTimeAndWeather) {
-                    data.putLong("Time", 0L);
-                    data.putLong("DayTime", 0L);
-                    data.putByte("raining", (byte) 0);
-                    data.putByte("thundering", (byte) 0);
-                    data.putInt("rainTime", 0);
-                    data.putInt("thunderTime", 0);
-                    data.putInt("clearWeatherTime", 0);
-                }
-
-                if (config.resetEndDragon) {
-                    data.remove("DragonFight");
-                }
-
-                spawnX = data.getInt("SpawnX");
-                spawnY = Math.max(1, data.getInt("SpawnY"));
-                spawnZ = data.getInt("SpawnZ");
-
-                if (config.teleportToSpawnOnReset && data.contains("Player", 10)) {
-                    resetPlayerLocationOnly(data.getCompound("Player"), spawnX, spawnY, spawnZ);
-                }
-            }
-        } else {
-            WorldResetMod.LOGGER.warn("level.dat not found in {}", worldDir);
-        }
-
         for (String relative : FOLDERS_TO_DELETE) {
             Path target = worldDir.resolve(relative);
             if (Files.exists(target)) {
@@ -106,11 +69,50 @@ public class WorldResetFiles {
             }
         }
 
-        if (levelRoot != null) {
-            writeCompressedAtomically(levelDat, levelRoot);
+        tryBestEffortNbtPatch(worldDir, config);
+    }
+
+    private static void tryBestEffortNbtPatch(Path worldDir, WorldResetConfig config) {
+        Path levelDat = worldDir.resolve("level.dat");
+        if (!Files.exists(levelDat) && !Files.exists(worldDir.resolve("level.dat_old"))) {
+            return;
         }
 
-        patchAllPlayerData(worldDir, config, spawnX, spawnY, spawnZ);
+        try {
+            CompoundTag levelRoot = readLevelDatWithFallback(worldDir);
+            if (levelRoot == null || !levelRoot.contains("Data", 10)) {
+                return;
+            }
+
+            CompoundTag data = levelRoot.getCompound("Data");
+
+            if (config.resetWorldTimeAndWeather) {
+                data.putLong("Time", 0L);
+                data.putLong("DayTime", 0L);
+                data.putByte("raining", (byte) 0);
+                data.putByte("thundering", (byte) 0);
+                data.putInt("rainTime", 0);
+                data.putInt("thunderTime", 0);
+                data.putInt("clearWeatherTime", 0);
+            }
+
+            if (config.resetEndDragon) {
+                data.remove("DragonFight");
+            }
+
+            int spawnX = data.getInt("SpawnX");
+            int spawnY = Math.max(1, data.getInt("SpawnY"));
+            int spawnZ = data.getInt("SpawnZ");
+
+            if (config.teleportToSpawnOnReset && data.contains("Player", 10)) {
+                resetPlayerLocationOnly(data.getCompound("Player"), spawnX, spawnY, spawnZ);
+            }
+
+            writeCompressedAtomically(levelDat, levelRoot);
+            patchAllPlayerData(worldDir, config, spawnX, spawnY, spawnZ);
+        } catch (Exception e) {
+            WorldResetMod.LOGGER.warn("Skipping disk NBT patch (relying on in-memory reset instead): {}", e.getMessage());
+        }
     }
 
     private static CompoundTag readLevelDatWithFallback(Path worldDir) throws IOException {

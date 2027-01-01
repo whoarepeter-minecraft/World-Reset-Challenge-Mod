@@ -14,6 +14,8 @@ import net.minecraft.util.Util;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Heightmap;
+import net.minecraft.world.World;
+import net.minecraft.world.level.ServerWorldProperties;
 
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -226,6 +228,10 @@ public class WorldResetManager {
         state.teleportedPlayers.clear();
         state.save(activeWorldDir);
 
+        // Apply world & player resets in memory before disconnecting so Minecraft saves clean state
+        // even if level.dat uses a non-standard/external format on disk.
+        applyInMemoryPreReset(server);
+
         // Flush player data, advancements, and stats before disconnecting.
         server.getPlayerManager().saveAllPlayerData();
 
@@ -239,6 +245,43 @@ public class WorldResetManager {
                 player.networkHandler.disconnect(kickMsg);
             }
             server.stop(false);
+        }
+    }
+
+    private static void applyInMemoryPreReset(MinecraftServer server) {
+        ServerWorld overworld = server.getOverworld();
+        if (overworld == null) {
+            return;
+        }
+
+        if (WorldResetMod.CONFIG.resetWorldTimeAndWeather) {
+            ServerWorldProperties props = server.getSaveProperties().getMainWorldProperties();
+            props.setTime(0L);
+            props.setTimeOfDay(0L);
+            props.setClearWeatherTime(0);
+            props.setRainTime(0);
+            props.setThunderTime(0);
+            props.setRaining(false);
+            props.setThundering(false);
+        }
+
+        if (WorldResetMod.CONFIG.teleportToSpawnOnReset) {
+            BlockPos spawn = overworld.getSpawnPos();
+            overworld.getChunk(spawn);
+            int safeY = Math.max(2, overworld.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, spawn.getX(), spawn.getZ()));
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                if (!player.isAlive()) {
+                    continue;
+                }
+                player.stopRiding();
+                player.setSpawnPoint(World.OVERWORLD, null, false, false);
+                player.teleport(overworld, spawn.getX() + 0.5, safeY, spawn.getZ() + 0.5, player.yaw, player.pitch);
+                player.setVelocity(0.0, 0.0, 0.0);
+                player.velocityModified = true;
+                player.fallDistance = 0.0f;
+                player.setFireTicks(0);
+                player.setAir(player.getMaxAir());
+            }
         }
     }
 
